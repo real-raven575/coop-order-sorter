@@ -111,6 +111,36 @@ details.panel[open]>summary::after{transform:rotate(90deg)}
 .report{width:100%;min-height:220px;font:15px/1.4 inherit;font-family:inherit;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
 .herdfoot{text-align:center;color:var(--muted);font-size:.75rem;padding:18px 0 0}
 .lnk{background:none;border:0;padding:0;font:inherit;color:var(--accent);text-decoration:underline;cursor:pointer}
+
+/* One-screen layout (setting on Start; on by default) */
+body.compact .brand small,body.compact .crew,body.compact .ribbon,body.compact .herdfoot,body.compact #camMsg{display:none}
+body.compact header{padding-block:6px 4px}
+body.compact .brand{gap:6px;flex-wrap:nowrap}
+body.compact .brand .mascot{font-size:1.3rem}
+body.compact .brand h1{font-size:1rem;white-space:nowrap}
+body.compact .saved{font-size:.68rem;text-align:right}
+body.compact nav{margin-top:4px}
+body.compact nav button{padding:6px 10px;font-size:.85rem}
+body.compact section{gap:8px;padding-top:8px}
+body.compact .panel{padding:10px;gap:6px}
+body.compact .say{gap:6px}
+body.compact .say .mascot{font-size:1.2rem}
+body.compact .say p{font-size:.86rem;margin:0}
+body.compact .lbl{font-size:.68rem}
+body.compact .scanIn{font-size:16px!important;padding:8px 10px}
+body.compact .row{gap:6px}
+body.compact .btn{padding:7px 10px;font-size:.86rem}
+body.compact .btn.big{padding:10px 14px;font-size:.95rem}
+body.compact video{max-height:26vh}
+body.compact section>.say,body.compact label.lbl[for=scanIn]{display:none}
+body.compact #camBtn{grid-column:auto}
+body.compact .panel>.row:has(#camBtn){display:grid;grid-template-columns:repeat(4,1fr);gap:5px}
+body.compact .panel>.row:has(#camBtn) .btn{padding:7px 3px;font-size:.78rem;text-align:center;line-height:1.15}
+body.compact .inbox{display:flex;flex-wrap:wrap;gap:2px 12px;padding:6px 10px;font-size:.84rem}
+body.compact .inbox>span:first-child{flex-basis:100%}
+body.compact .result{padding:10px 12px;gap:4px}
+body.compact .who{font-size:clamp(1.7rem,7.5vw,2.4rem);gap:8px}
+body.compact .wrap{padding-bottom:16px}
 </style>
 
 <div class="wrap">
@@ -183,7 +213,7 @@ function renderTabs(){const o=cur();const t=[['start','Start']];
   $('tabs').innerHTML=t.map(([k,l])=>`<button role="tab" data-tab="${esc(k)}" aria-selected="${k===active}">${l}</button>`).join('');}
 $('tabs').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(!b)return;go(b.dataset.tab)});
 function go(tab){const o=cur();if(o&&!o.closed){o.tab=tab;save()}else tab='start';stopCam();render();window.scrollTo({top:0})}
-function render(){renderTabs();const o=cur();const tab=o&&!o.closed?o.tab:'start';
+function render(){document.body.classList.toggle('compact',S.compact!==false);renderTabs();const o=cur();const tab=o&&!o.closed?o.tab:'start';
   if(tab==='start')return renderStart();if(tab==='order')return renderOrder();if(tab==='add')return renderAdd();if(tab==='finish')return renderFinish();
   if(tab.startsWith('box:')){const b=o.boxes.find(b=>'box:'+b.caseId===tab);if(b)return renderBox(b)}
   o.tab='order';render()}
@@ -195,6 +225,7 @@ function renderStart(){const o=cur();const open=o&&!o.closed;
   <div class="panel card-edge"><div class="say"><span class="mascot">🤖</span><p>${open?'Punch here. Your order is still open, so everything is right where you left it.':'Punch here. Ready for a new order.'}</p></div>
     ${open?`<div class="panel" style="background:var(--soft)"><span class="lbl">Open order</span><b>${esc(o.name)}</b>${sumHtml(o)}<div class="row"><button class="btn primary big" data-go="${esc(o.tab==='start'?'order':o.tab)}">Keep going</button></div></div>`:''}
     <p class="hint">👽 New order or new box? In the Claude app, send the invoice or slip photos to the co-op project. Claude reads them and sends back a link. Open that link on this phone (or text it here) and it loads in this page, keeping everything already scanned.</p></div>
+  <div class="panel"><span class="lbl">Screen</span><label class="row" style="flex-wrap:nowrap"><input type="checkbox" id="compactCk" ${S.compact!==false?'checked':''} style="width:22px;height:22px"><span><b>One-screen layout</b><br><span class="hint">Tighter spacing so the scan box, camera and answer fit on one phone screen. Turn off for the roomier look.</span></span></label></div>
   <div class="panel"><span class="lbl">Backups</span>
     <p class="hint">Every scan saves on this phone the moment it happens (top right shows the time). A backup file is a copy you can keep or move to another device.</p>
     <div class="row"><button class="btn" id="bkSave">Save backup file</button><label class="btn" for="bkLoad">Load backup file</label><input id="bkLoad" type="file" accept=".json,application/json" hidden></div></div>
@@ -202,6 +233,7 @@ function renderStart(){const o=cur();const open=o&&!o.closed;
   ${Object.keys(S.aliases).length?`<details class="panel"><summary>Learned barcodes (${Object.keys(S.aliases).length})</summary>${Object.entries(S.aliases).map(([k,v])=>`<div class="row" style="justify-content:space-between"><span class="meta">${esc(k)} → ${esc(v.name||v.item||v)}</span><button class="btn danger" data-unalias="${esc(k)}">Forget</button></div>`).join('')}</details>`:''}
   ${o?`<details class="panel"><summary>Change log (${(o.log||[]).length})</summary><div class="meta" style="max-height:260px;overflow:auto">${(o.log||[]).slice(-200).reverse().map(x=>`<div>${new Date(x.t).toLocaleTimeString()} · ${esc(x.type)}${x.line?' · line '+x.line:''}${x.box?' · '+esc(x.box):''}${x.code?' · '+esc(x.code):''}</div>`).join('')}</div></details>`:''}
   </section>`;
+  $('compactCk').onchange=e=>{S.compact=e.target.checked;save();render();toast(S.compact?'One-screen layout on':'Roomy layout on')};
   $('bkSave').onclick=saveBackup;$('bkLoad').onchange=loadBackup;
 }
 function sumHtml(o){const t=totals(o);return `<div class="sum"><div><b>${t.got}/${t.want}</b><span class="hint">items sorted</span></div><div><b>${o.boxes.length}</b><span class="hint">boxes</span></div><div><b>${o.members.length}</b><span class="hint">people</span></div></div>`}
