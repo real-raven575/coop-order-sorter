@@ -99,6 +99,16 @@ details.panel>summary::after{content:"▸";color:var(--muted);transition:transfo
 details.panel[open]>summary::after{transform:rotate(90deg)}
 .ckbox{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:6px;border:2px solid var(--line);font-size:.8rem;flex:none}
 .ckbox.y{background:var(--good);border-color:var(--good);color:#fff}
+.vf{position:relative;border-radius:10px;overflow:hidden}
+.vf video{display:block}
+.vf::after{content:"";position:absolute;inset:0;border-radius:10px;pointer-events:none;box-shadow:inset 0 0 0 0 transparent;transition:box-shadow .5s ease}
+.vf.hit::after{box-shadow:inset 0 0 0 6px var(--good),inset 0 0 42px 10px color-mix(in srgb,var(--good) 70%,transparent);transition:none}
+.vf.miss::after{box-shadow:inset 0 0 0 6px var(--bad),inset 0 0 42px 10px color-mix(in srgb,var(--bad) 70%,transparent);transition:none}
+.vf .ready{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);background:rgba(0,0,0,.7);color:#fff;font-weight:700;font-size:.9rem;padding:6px 12px;border-radius:99px;opacity:0;transition:opacity .3s}
+.vf .ready.show{opacity:1}
+.inbox{display:grid;gap:4px;background:var(--soft);border-radius:10px;padding:8px 10px;font-size:.9rem}
+.inbox b{font-family:var(--f-display)}
+.report{width:100%;min-height:220px;font:15px/1.4 inherit;font-family:inherit;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
 .herdfoot{text-align:center;color:var(--muted);font-size:.75rem;padding:18px 0 0}
 .lnk{background:none;border:0;padding:0;font:inherit;color:var(--accent);text-decoration:underline;cursor:pointer}
 </style>
@@ -223,7 +233,7 @@ function scanPanel(){return `<div class="panel" style="gap:10px">
   <div class="row"><button class="btn primary" id="camBtn">${stream?'Stop camera':'Live camera'}</button>
     <label class="btn" for="photoIn">Photo of barcode</label><input id="photoIn" type="file" accept="image/*" capture="environment" hidden>
     <button class="btn" id="findBtn">Can't scan it?</button><button class="btn" id="undoBtn">Undo last</button></div>
-  <video id="vid" playsinline muted ${stream?'':'hidden'}></video>
+  <div class="vf" id="vf" ${stream?'':'hidden'}><video id="vid" playsinline muted></video><span class="ready" id="ready">✅ Ready for next scan</span></div>
   <p class="hint" id="camMsg">USB scanners type into the box. Phones: Live camera.</p></div>
   <div class="result" id="result"><span class="hint">Scan an item and Punch tells you whose pile it goes in.</span></div>`}
 function wireScan(ctx){
@@ -240,29 +250,33 @@ function handleScan(raw,ctx){const code=String(raw).trim();if(!code)return;const
   if(!hits.length){unknown(code,ctx);return}
   if(ctx.box&&forceCode!==code){
     const rows=ctx.box.rows.filter(r=>hits.some(h=>h.line===r.line));const open=rows.find(r=>r.got<r.qty);
-    if(!open){beep(false);vibrate();streak=0;const h=hits[0];
+    if(!open){beep(false);vibrate();streak=0;lastOK=false;const h=hits[0];
       showResult(`<span class="mascot">👾</span><span class="tag" style="color:var(--bad)">${rows.length?'All of these from this box are already counted':'Not on this box\'s slip'}</span>
-        <div class="item">${esc(h.name)}</div><div class="hint">Patch says: set it aside and check the slip for ${esc(boxLabel(o,ctx.box))}. If it really came in this box, count it anyway.</div>
-        <div class="row"><button class="btn" id="forceBtn">Count it anyway</button></div>`,'unknown');
-      $('forceBtn').onclick=()=>{forceCode=code;handleScan(code,ctx)};return}
+        <div class="item">${esc(h.name)}</div>${(()=>{const ob=o.boxes.filter(b=>b!==ctx.box).map(b=>({b,r:b.rows.find(r=>hits.some(x=>x.line===r.line)&&r.got<r.qty)})).filter(x=>x.r);
+          return ob.length?`<div class="hint">Patch says: this one is on <b>${esc(boxLabel(o,ob[0].b))}</b>'s slip (for ${esc(lineOf(o,ob[0].r.line).member)}). It may have come early or in the wrong box.</div>
+          <div class="row"><button class="btn primary" id="otherBtn">Count it for ${esc(boxLabel(o,ob[0].b))}</button><button class="btn" id="forceBtn">Count it in this box</button></div>`
+          :`<div class="hint">Patch says: set it aside and check the slip for ${esc(boxLabel(o,ctx.box))}. If it really came in this box, count it anyway.</div><div class="row"><button class="btn" id="forceBtn">Count it anyway</button></div>`})()}`,'unknown');
+      $('forceBtn').onclick=()=>{forceCode=code;handleScan(code,ctx)};
+      const ob=$('otherBtn');if(ob)ob.onclick=()=>{const bx=o.boxes.find(b=>b!==ctx.box&&b.rows.some(r=>hits.some(x=>x.line===r.line)&&r.got<r.qty));const r=bx.rows.find(r=>hits.some(x=>x.line===r.line)&&r.got<r.qty);count(o,{box:bx},lineOf(o,r.line),r,code);refreshSide(ctx)};return}
     forceCode=null;
     const l=lineOf(o,open.line);count(o,ctx,l,open,code);return}
   forceCode=null;
   const prefer=ctx.box?hits.find(h=>h.got<h.qty&&ctx.box.rows.some(r=>r.line===h.line&&r.got<r.qty)):null;
   const l=prefer||hits.find(h=>h.got<h.qty);
-  if(!l){beep(false);showResult(`<span class="tag">Already have them all</span><div class="item">${esc(hits[0].name)}</div><div class="hint">Every one ordered is already counted (${hits.map(h=>esc(h.member)+' '+h.got+'/'+h.qty).join(', ')}). This may be an extra or a double scan.</div>`,'full');return}
+  if(!l){beep(false);lastOK=false;showResult(`<span class="tag">Already have them all</span><div class="item">${esc(hits[0].name)}</div><div class="hint">Every one ordered is already counted (${hits.map(h=>esc(h.member)+' '+h.got+'/'+h.qty).join(', ')}). This may be an extra or a double scan.</div>`,'full');return}
   const row=ctx.box?ctx.box.rows.find(r=>r.line===l.line&&r.got<r.qty):null;
   count(o,ctx,l,row,code)}
 function count(o,ctx,l,row,code){const pBefore=totals(o,x=>x.member===l.member),bBefore=ctx.box?boxTotals(ctx.box):null;l.got++;if(row)row.got++;streak++;log(o,'scan',{line:l.line,box:ctx.box?ctx.box.caseId:'',code});save();
   beep(true);vibrate();
-  const others=o.lines.filter(x=>x!==l&&x.shipped&&x.got<x.qty&&codeMatches(x,code));
+  const others=o.lines.filter(x=>x!==l&&x.shipped&&x.got<x.qty&&codeMatches(x,code)&&(!ctx.box||ctx.box.rows.some(r=>r.line===x.line&&r.got<r.qty)));
   const left=o.lines.filter(x=>x.member===l.member&&x.shipped).reduce((a,x)=>a+(x.qty-x.got),0);
   showResult(`<div class="who"><span class="dot"></span>${esc(l.member)}</div>
     <div class="item">${esc(l.name)}</div>
-    <div class="count">${l.got} of ${l.qty}${l.got>=l.qty?' ✓':''}</div>
+    ${ctx.box&&row?`<div class="count">${row.got} of ${row.qty} in ${esc(boxLabel(o,ctx.box))}${row.got>=row.qty?' ✓':''}</div>${boxNote(o,ctx.box,l)}`:`<div class="count">${l.got} of ${l.qty}${l.got>=l.qty?' ✓':''}</div>`}
+    ${ctx.box?inBoxHtml(o,ctx.box,code):''}
     <div class="meta">Line ${l.line} · ${left?left+' more to come for '+esc(l.member):'🎉 '+esc(l.member)+"'s pile is complete!"}</div>
     <div class="hint">🤖 ${esc(cheer(l.member))}${streak>=5?` <span class="streak">🔥 ${streak} in a row</span>`:''}</div>
-    ${others.length?`<div class="hint">Also ordered by ${others.map(x=>esc(x.member)).join(', ')}.</div><div class="row">${others.map(x=>`<button class="btn" data-move="${x.line}" data-from="${l.line}">This one is ${esc(x.member)}'s</button>`).join('')}</div>`:''}`,'ok',color(o,l.member));
+    ${others.length?`<div class="hint">${ctx.box?'This box also has this item for':'Also ordered by'} ${others.map(x=>esc(x.member)).join(', ')}. Wrong person? Tap below.</div><div class="row">${others.map(x=>`<button class="btn" data-move="${x.line}" data-from="${l.line}">This one is ${esc(x.member)}'s</button>`).join('')}</div>`:''}`,'ok',color(o,l.member));
   $('result').querySelectorAll('[data-move]').forEach(b=>b.onclick=()=>{const from=lineOf(o,+b.dataset.from),to=lineOf(o,+b.dataset.move);
     from.got--;to.got++;if(ctx.box){const r1=ctx.box.rows.find(r=>r.line===from.line&&r.got>0);if(r1)r1.got--;const r2=ctx.box.rows.find(r=>r.line===to.line);if(r2)r2.got++}
     const last=o.log[o.log.length-1];if(last)last.line=to.line;log(o,'move',{line:to.line,from:from.line});save();count0(o,ctx,to)});
@@ -275,7 +289,7 @@ function undo(ctx){const o=cur();const i=[...(o.log||[])].map((x,k)=>[x,k]).reve
   const b=o.boxes.find(b=>b.caseId===x.box);if(b){const r=b.rows.find(r=>r.line===x.line&&r.got>0);if(r)r.got--}
   o.log.splice(k,1);log(o,'undo',{line:x.line,box:x.box||''});save();
   showResult(`<span class="tag">Undone</span><div class="item">${esc(l?l.name:'')}</div><div class="meta">${esc(l?l.member:'')} now ${l?l.got:0} of ${l?l.qty:0}</div>`,'');refreshSide(ctx)}
-function unknown(code,ctx){if(code){beep(false);streak=0}const o=cur();
+function unknown(code,ctx){if(code){beep(false);streak=0;lastOK=false}const o=cur();
   showResult(`<span class="mascot">👾</span><span class="tag">${code?'Not on the invoice':'Find an item'}</span>
     <div class="item">${code?'Barcode '+esc(code):'Pick the item by name'}</div>
     <div class="row"><form action="https://lens.google.com/v3/upload" method="post" enctype="multipart/form-data" target="_blank" style="display:contents"><label class="btn primary">Photo → Google Lens<input type="file" name="encoded_image" accept="image/*" capture="environment" hidden onchange="this.form.submit()"></label></form>
@@ -347,12 +361,28 @@ function renderFinish(){const o=cur();const t=totals(o);
   ${members(o).map(m=>{const ls=o.lines.filter(l=>l.member===m);const tt=totals(o,l=>l.member===m);const mm=o.members.find(x=>x.name===m);
     return `<details class="panel" style="--chip:${color(o,m)}" ${tt.got<tt.want?'open':''}><summary><span class="mname"><span class="ckbox ${tt.got>=tt.want&&tt.want?'y':''}">${tt.got>=tt.want&&tt.want?'✓':''}</span><span class="dot"></span>${esc(m)}</span><span class="count" style="font-size:1rem">${tt.got} of ${tt.want}${mm&&mm.total!=null?' · $'+Number(mm.total).toFixed(2):''}</span></summary>${hbar(tt.got,tt.want,'🤖')}
       <ul class="lines">${ls.map(l=>`<li class="${!l.shipped?'ns':''}"><span class="nm">${esc(l.name)}<br><span class="meta">line ${l.line}${where(l)?' · '+esc(where(l)):''} · <button class="lnk" data-inv="${l.line}">where on invoice?</button></span></span><span class="tag" style="color:${!l.shipped?'var(--muted)':l.got>=l.qty?'var(--good)':'var(--bad)'}">${!l.shipped?'not shipped':l.got>=l.qty?'✓ '+l.qty:l.got+'/'+l.qty}</span></li>`).join('')}</ul></details>`}).join('')}
+  <details class="panel" open><summary><span class="mname">📝 Report to copy</span></summary><p class="hint">A short note for an email or text. Edit it if you like, then copy or share.</p><textarea class="report" id="rep" rows="12">${esc(finishReport(o))}</textarea>
+  <div class="row"><button class="btn primary" id="repCopy">Copy report</button>${navigator.share?'<button class="btn" id="repShare">Share…</button>':''}</div></details>
   <div class="panel"><div class="row"><button class="btn" id="bk2">Save backup file</button><button class="btn primary big" id="closeOrder">${missing.length?'Close the order anyway':'Close the order'}</button></div>
   <p class="hint">Closing moves this order to "Earlier orders" on the Start tab. You can open it again any time.</p></div></section>`;
   $('bk2').onclick=saveBackup;
+  $('repCopy').onclick=()=>copyText($('rep').value);
+  if($('repShare'))$('repShare').onclick=()=>navigator.share({title:'Co-op order report',text:$('rep').value}).catch(()=>{});
   let sure=false;$('closeOrder').onclick=e=>{if(missing.length&&!sure){sure=true;e.target.textContent='Tap again: close with '+missing.length+' lines short';return}
     o.closed=true;log(o,'closed',{});save();toast('Order closed');render()}}
 
+
+function finishReport(o){const t=totals(o);const sh=o.lines.filter(l=>l.shipped);const short=sh.filter(l=>l.got<l.qty);const ns=o.lines.filter(l=>!l.shipped);
+  const d=new Date().toLocaleDateString([], {weekday:'short',month:'short',day:'numeric',year:'numeric'});const L=[];
+  L.push('Co-op order '+String(o.name||o.id).replace(/^Order /i,'')+' sorted '+d+'.');
+  L.push('Received '+t.got+' of '+t.want+' shipped items in '+o.boxes.length+' box'+(o.boxes.length==1?'':'es')+'.');L.push('');
+  if(!short.length)L.push('We got everything that was on the packing slips.');
+  else{L.push('Still looking for these (shipped but not found yet):');short.forEach(l=>L.push('- '+l.name+' for '+l.member+': '+(l.qty-l.got)+' of '+l.qty+' missing'))}
+  if(ns.length){L.push('');L.push('These did not ship (out of stock), so we will keep an eye out for them:');ns.forEach(l=>L.push('- '+l.name+' for '+l.member+(l.qty>1?' (x'+l.qty+')':'')))}
+  L.push('');L.push('Each person:');members(o).forEach(m=>{const tt=totals(o,l=>l.member===m);const n=o.lines.filter(l=>l.member===m&&!l.shipped).length;
+    L.push('- '+m+': '+tt.got+' of '+tt.want+(n?' ('+n+' not shipped)':'')+(tt.want&&tt.got>=tt.want?' ✓':''))});
+  return L.join('\n')}
+async function copyText(t){try{await navigator.clipboard.writeText(t);toast('Report copied. Paste it into your email.')}catch(e){const r=$('rep');r.focus();r.select();try{document.execCommand('copy');toast('Report copied.')}catch(e2){toast('Press and hold the text, then Copy.')}}}
 
 /* ---------- Herd theming helpers ---------- */
 let streak=0;
@@ -366,6 +396,14 @@ function crewTalk(){const m=document.querySelector('#main .say .mascot');documen
   document.querySelectorAll('#main .say').forEach(x=>{x.classList.remove('talk');void x.offsetWidth;x.classList.add('talk')})}
 new MutationObserver(()=>crewTalk()).observe(document.getElementById('main'),{childList:true});
 
+
+function boxNote(o,box,l){const rest=l.qty-box.rows.filter(r=>r.line===l.line).reduce((a,r)=>a+r.qty,0);
+  const elsewhere=o.boxes.filter(b=>b!==box).map(b=>({b,q:b.rows.filter(r=>r.line===l.line).reduce((a,r)=>a+r.qty,0)})).filter(x=>x.q);
+  if(l.qty<=1||rest<=0)return '';
+  return `<div class="hint">${esc(l.member)} ordered ${l.qty} in all. ${elsewhere.length?'The other '+elsewhere.map(x=>x.q+' '+(x.q==1?'is':'are')+' in '+esc(boxLabel(o,x.b))).join(', ')+'.':rest+' more not on any slip yet.'}</div>`}
+function inBoxHtml(o,box,code){const rs=box.rows.filter(r=>{const x=lineOf(o,r.line);return x&&codeMatches(x,code)});const tot=rs.reduce((a,r)=>a+r.qty,0);
+  if(tot<=1)return '';const got=rs.reduce((a,r)=>a+Math.min(r.got,r.qty),0);
+  return `<div class="inbox"><span>📦 This box has <b>${tot}</b> of this item · ${got} scanned, ${tot-got} to go</span>${rs.length>1?rs.map(r=>`<span>${esc(lineOf(o,r.line).member)}: ${Math.min(r.got,r.qty)} of ${r.qty}</span>`).join(''):''}</div>`}
 /* ---------- sound ---------- */
 let ac;function beep(ok){try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();const t=ac.currentTime;const g=ac.createGain();g.connect(ac.destination);
   g.gain.setValueAtTime(.15,t);g.gain.exponentialRampToValueAtTime(.001,t+(ok?.18:.4));const os=ac.createOscillator();os.type=ok?'sine':'square';
@@ -378,18 +416,24 @@ let stream=null,camCtx=null,lastCode='',lastAt=0,zr=null;
 function zx(){if(zr||!window.ZXing)return zr;const Z=window.ZXing,h=new Map();
   h.set(Z.DecodeHintType.POSSIBLE_FORMATS,[Z.BarcodeFormat.UPC_A,Z.BarcodeFormat.UPC_E,Z.BarcodeFormat.EAN_13,Z.BarcodeFormat.EAN_8,Z.BarcodeFormat.CODE_128]);
   h.set(Z.DecodeHintType.TRY_HARDER,true);zr=new Z.BrowserMultiFormatReader(h);return zr}
-function gotCode(c){const now=Date.now();if(c===lastCode&&now-lastAt<2500)return;lastCode=c;lastAt=now;if(camCtx)handleScan(c,camCtx)}
+let camHold=false,lastOK=null;
+function gotCode(c){if(camHold)return;const now=Date.now();if(c===lastCode&&now-lastAt<2500)return;lastCode=c;lastAt=now;if(!camCtx)return;
+  lastOK=null;handleScan(c,camCtx);camFlash(lastOK!==false)}
+function camFlash(ok){const vf=$('vf'),v=$('vid'),r=$('ready');if(!vf||vf.hidden)return;camHold=true;
+  vf.classList.remove('hit','miss');void vf.offsetWidth;vf.classList.add(ok?'hit':'miss');if(r)r.classList.remove('show');try{v.pause()}catch(e){}
+  setTimeout(()=>{const vf2=$('vf'),v2=$('vid'),r2=$('ready');if(vf2)vf2.classList.remove('hit','miss');if(v2&&stream)v2.play().catch(()=>{});
+    if(r2){r2.classList.add('show');setTimeout(()=>r2.classList.remove('show'),1400)}lastCode='';camHold=false},1750)}
 async function startCam(ctx){if(stream){stopCam();return}camCtx=ctx;
   try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1280},height:{ideal:720}}})}
   catch(e){$('camMsg').textContent='The camera is blocked. Allow camera access for this site in the browser settings, or use Photo of barcode.';stream=null;return}
-  const v=$('vid');v.srcObject=stream;v.hidden=false;await v.play().catch(()=>{});$('camBtn').textContent='Stop camera';
+  const v=$('vid');v.srcObject=stream;$('vf').hidden=false;await v.play().catch(()=>{});$('camBtn').textContent='Stop camera';
   $('camMsg').textContent='Hold the barcode flat, about a hand away. It beeps when it reads one.';
   if('BarcodeDetector' in window){let bd;try{bd=new BarcodeDetector({formats:FORMATS})}catch(e){bd=null}
     if(bd){const tick=async()=>{if(!stream)return;const vv=$('vid');try{if(vv&&vv.readyState>=2){const r=await bd.detect(vv);if(r[0])gotCode(r[0].rawValue)}}catch(e){}setTimeout(tick,180)};tick();return}}
   if(zx()){const cv=document.createElement('canvas');const Z=window.ZXing;
     const step=()=>{if(!stream)return;const vv=$('vid');try{if(vv&&vv.videoWidth){cv.width=vv.videoWidth;cv.height=vv.videoHeight;cv.getContext('2d').drawImage(vv,0,0);
       const r=zx().decodeBitmap(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(cv))));if(r)gotCode(r.getText())}}catch(e){}setTimeout(step,250)};step()}}
-function stopCam(){if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}const v=$('vid');if(v)v.hidden=true;const b=$('camBtn');if(b)b.textContent='Live camera'}
+function stopCam(){if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}const v=$('vf');if(v)v.hidden=true;const b=$('camBtn');if(b)b.textContent='Live camera'}
 async function photoScan(e,ctx){const f=e.target.files[0];e.target.value='';if(!f)return;const url=URL.createObjectURL(f);const img=new Image();img.src=url;await img.decode().catch(()=>{});
   let code=null;if('BarcodeDetector' in window){try{const r=await new BarcodeDetector({formats:FORMATS}).detect(img);if(r[0])code=r[0].rawValue}catch(err){}}
   if(!code&&zx()){try{const r=await zx().decodeFromImageUrl(url);code=r.getText()}catch(err){}}
